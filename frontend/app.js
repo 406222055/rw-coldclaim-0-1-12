@@ -40,21 +40,26 @@ if (imageInput) imageInput.addEventListener("change", () => {
   const files = Array.from(imageInput.files);
   imageInput.value = "";
 
-  for (const file of files) {
-    if (state.selectedFiles.length >= MAX_IMAGES) {
-      setMessage(`最多上传 ${MAX_IMAGES} 张图片`, "error");
-      break;
-    }
-    if (!VALID_IMAGE_TYPES.includes(file.type)) {
-      setMessage("仅支持 jpg/png 格式图片", "error");
-      continue;
-    }
-    if (file.size > MAX_IMAGE_SIZE) {
-      setMessage("单张图片不能超过 5MB", "error");
-      continue;
-    }
-    state.selectedFiles.push(file);
+  const totalAfterAdd = state.selectedFiles.length + files.length;
+  if (totalAfterAdd > MAX_IMAGES) {
+    setMessage(`最多上传 ${MAX_IMAGES} 张图片，当前已有 ${state.selectedFiles.length} 张，本次选择 ${files.length} 张`, "error");
+    return;
   }
+
+  const invalidTypeFiles = files.filter((file) => !VALID_IMAGE_TYPES.includes(file.type));
+  if (invalidTypeFiles.length > 0) {
+    setMessage("仅支持 jpg/png 格式图片", "error");
+    return;
+  }
+
+  const oversizedFiles = files.filter((file) => file.size > MAX_IMAGE_SIZE);
+  if (oversizedFiles.length > 0) {
+    setMessage("单张图片不能超过 5MB", "error");
+    return;
+  }
+
+  state.selectedFiles.push(...files);
+  setMessage("", "");
   renderImagePreview();
 });
 
