@@ -70,6 +70,14 @@
                 <span>异常说明</span>
                 <textarea name="description" rows="4" minlength="8" maxlength="500" placeholder="Describe the temperature breach, delay, damaged packaging, or shortage." required></textarea>
               </label>
+              <div class="full upload-section">
+                <span class="upload-label">证据图片（最多5张，单张不超过5MB，仅限jpg/png）</span>
+                <div id="imagePreview" class="image-preview"></div>
+                <div class="upload-actions">
+                  <button type="button" id="addImageBtn" class="upload-btn">+ 选择图片</button>
+                  <input type="file" id="imageInput" accept="image/jpeg,image/png" multiple hidden>
+                </div>
+              </div>
               <button class="primary-action" type="submit">提交赔付申请</button>
               <p id="formMessage" class="message" role="status"></p>
             </form>
@@ -104,6 +112,14 @@
       </section>
     </main>
 
+    <div id="lightbox" class="lightbox" hidden>
+      <div class="lightbox-backdrop"></div>
+      <div class="lightbox-content">
+        <img id="lightboxImg" src="" alt="放大预览">
+        <button type="button" class="lightbox-close">&times;</button>
+      </div>
+    </div>
+
     <template id="claimTemplate">
       <article class="claim-item">
         <div class="claim-main">
@@ -120,6 +136,7 @@
           </div>
         </div>
         <p class="description"></p>
+        <div class="claim-images"></div>
         <div class="details"></div>
         <form class="resolve-form">
           <select name="status" aria-label="处理结果">

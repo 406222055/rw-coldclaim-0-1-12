@@ -12,8 +12,13 @@ const statusLabels = {
   more_info: "补充资料",
 };
 
+const MAX_IMAGES = 5;
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const VALID_IMAGE_TYPES = ["image/jpeg", "image/png"];
+
 const state = {
   claims: [],
+  selectedFiles: [],
 };
 
 const claimForm = document.querySelector("#claimForm");
@@ -22,26 +27,99 @@ const claimList = document.querySelector("#claimList");
 const statusFilter = document.querySelector("#statusFilter");
 const eventFilter = document.querySelector("#eventFilter");
 const template = document.querySelector("#claimTemplate");
+const imageInput = document.querySelector("#imageInput");
+const addImageBtn = document.querySelector("#addImageBtn");
+const imagePreview = document.querySelector("#imagePreview");
+const lightbox = document.querySelector("#lightbox");
+const lightboxImg = document.querySelector("#lightboxImg");
+const lightboxClose = document.querySelector(".lightbox-close");
+const lightboxBackdrop = document.querySelector(".lightbox-backdrop");
 
-claimForm.addEventListener("submit", async (event) => {
+if (addImageBtn) addImageBtn.addEventListener("click", () => imageInput.click());
+if (imageInput) imageInput.addEventListener("change", () => {
+  const files = Array.from(imageInput.files);
+  imageInput.value = "";
+
+  for (const file of files) {
+    if (state.selectedFiles.length >= MAX_IMAGES) {
+      setMessage(`最多上传 ${MAX_IMAGES} 张图片`, "error");
+      break;
+    }
+    if (!VALID_IMAGE_TYPES.includes(file.type)) {
+      setMessage("仅支持 jpg/png 格式图片", "error");
+      continue;
+    }
+    if (file.size > MAX_IMAGE_SIZE) {
+      setMessage("单张图片不能超过 5MB", "error");
+      continue;
+    }
+    state.selectedFiles.push(file);
+  }
+  renderImagePreview();
+});
+
+function renderImagePreview() {
+  if (!imagePreview || !addImageBtn) return;
+  imagePreview.replaceChildren();
+  state.selectedFiles.forEach((file, index) => {
+    const wrapper = document.createElement("div");
+    wrapper.className = "preview-item";
+
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    img.alt = file.name;
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "preview-remove";
+    removeBtn.textContent = "×";
+    removeBtn.addEventListener("click", () => {
+      state.selectedFiles.splice(index, 1);
+      renderImagePreview();
+    });
+
+    wrapper.append(img, removeBtn);
+    imagePreview.append(wrapper);
+  });
+  addImageBtn.disabled = state.selectedFiles.length >= MAX_IMAGES;
+}
+
+if (claimForm) claimForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+
+  if (state.selectedFiles.length > MAX_IMAGES) {
+    setMessage(`最多上传 ${MAX_IMAGES} 张图片`, "error");
+    return;
+  }
+  for (const file of state.selectedFiles) {
+    if (!VALID_IMAGE_TYPES.includes(file.type)) {
+      setMessage("仅支持 jpg/png 格式图片", "error");
+      return;
+    }
+    if (file.size > MAX_IMAGE_SIZE) {
+      setMessage("单张图片不能超过 5MB", "error");
+      return;
+    }
+  }
+
   const form = new FormData(claimForm);
-  const payload = {
-    shipmentNo: form.get("shipmentNo"),
-    storeName: form.get("storeName"),
-    contactName: form.get("contactName"),
-    eventType: form.get("eventType"),
-    temperatureCelsius: Number(form.get("temperatureCelsius")),
-    requestedAmount: Number(form.get("requestedAmount")),
-    description: form.get("description"),
-  };
+  const payload = new FormData();
+  payload.append("shipmentNo", form.get("shipmentNo"));
+  payload.append("storeName", form.get("storeName"));
+  payload.append("contactName", form.get("contactName"));
+  payload.append("eventType", form.get("eventType"));
+  payload.append("temperatureCelsius", form.get("temperatureCelsius"));
+  payload.append("requestedAmount", form.get("requestedAmount"));
+  payload.append("description", form.get("description"));
+  state.selectedFiles.forEach((file) => {
+    payload.append("images", file);
+  });
 
   setMessage("正在提交...", "");
   try {
     const response = await fetch("/api/claims", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: payload,
     });
     const result = await response.json();
     if (!response.ok) {
@@ -49,6 +127,8 @@ claimForm.addEventListener("submit", async (event) => {
     }
     claimForm.reset();
     claimForm.elements.temperatureCelsius.value = "8.5";
+    state.selectedFiles = [];
+    renderImagePreview();
     setMessage("赔付申请已创建。", "success");
     await loadClaims();
   } catch (error) {
@@ -56,10 +136,33 @@ claimForm.addEventListener("submit", async (event) => {
   }
 });
 
-statusFilter.addEventListener("change", loadClaims);
-eventFilter.addEventListener("change", loadClaims);
+if (statusFilter) statusFilter.addEventListener("change", loadClaims);
+if (eventFilter) eventFilter.addEventListener("change", loadClaims);
+
+if (lightboxClose) lightboxClose.addEventListener("click", closeLightbox);
+if (lightboxBackdrop) lightboxBackdrop.addEventListener("click", closeLightbox);
+if (lightbox) document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !lightbox.hidden) {
+    closeLightbox();
+  }
+});
+
+function openLightbox(src) {
+  if (!lightbox || !lightboxImg) return;
+  lightboxImg.src = src;
+  lightbox.hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function closeLightbox() {
+  if (!lightbox || !lightboxImg) return;
+  lightbox.hidden = true;
+  lightboxImg.src = "";
+  document.body.style.overflow = "";
+}
 
 async function loadClaims() {
+  if (!statusFilter || !eventFilter || !claimList) return;
   const query = new URLSearchParams();
   if (statusFilter.value) query.set("status", statusFilter.value);
   if (eventFilter.value) query.set("eventType", eventFilter.value);
@@ -79,6 +182,7 @@ async function loadClaims() {
 }
 
 function renderClaims() {
+  if (!claimList || !template) return;
   claimList.replaceChildren();
   if (state.claims.length === 0) {
     const empty = document.createElement("div");
@@ -98,6 +202,27 @@ function renderClaims() {
     const status = node.querySelector(".status-pill");
     status.textContent = statusLabels[claim.status];
     status.classList.add(`status-${claim.status}`);
+
+    const imagesContainer = node.querySelector(".claim-images");
+    if (claim.images && claim.images.length > 0) {
+      const label = document.createElement("span");
+      label.className = "images-label";
+      label.textContent = `证据图片（${claim.images.length}张）`;
+      imagesContainer.append(label);
+
+      const thumbRow = document.createElement("div");
+      thumbRow.className = "images-thumb-row";
+      claim.images.forEach((filename) => {
+        const imgSrc = `/api/claims/${encodeURIComponent(claim.id)}/images/${encodeURIComponent(filename)}`;
+        const thumb = document.createElement("img");
+        thumb.className = "claim-thumb";
+        thumb.src = imgSrc;
+        thumb.alt = filename;
+        thumb.addEventListener("click", () => openLightbox(imgSrc));
+        thumbRow.append(thumb);
+      });
+      imagesContainer.append(thumbRow);
+    }
 
     const details = node.querySelector(".details");
     details.append(
@@ -157,12 +282,16 @@ function syncApprovedAmount(form) {
 }
 
 function renderSummary() {
+  const totalCount = document.querySelector("#totalCount");
+  const pendingCount = document.querySelector("#pendingCount");
+  const approvedAmountEl = document.querySelector("#approvedAmount");
+  if (!totalCount || !pendingCount || !approvedAmountEl) return;
   const allClaims = state.claims;
   const pending = allClaims.filter((claim) => claim.status === "pending").length;
   const approvedAmount = allClaims.reduce((sum, claim) => sum + claim.approvedAmount, 0);
-  document.querySelector("#totalCount").textContent = String(allClaims.length);
-  document.querySelector("#pendingCount").textContent = String(pending);
-  document.querySelector("#approvedAmount").textContent = formatMoney(approvedAmount);
+  totalCount.textContent = String(allClaims.length);
+  pendingCount.textContent = String(pending);
+  approvedAmountEl.textContent = formatMoney(approvedAmount);
 }
 
 function detailItem(label, value) {
@@ -193,6 +322,7 @@ function formatTime(value) {
 }
 
 function setMessage(text, type) {
+  if (!formMessage) return;
   formMessage.textContent = text;
   formMessage.className = `message ${type || ""}`.trim();
 }
@@ -210,4 +340,6 @@ function escapeHTML(value) {
   });
 }
 
-loadClaims();
+if (claimForm) {
+  loadClaims();
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "CLM-20260622-0001",
+    "shipmentNo": "SHIP-DEMO-001",
+    "storeName": "Demo Store",
+    "contactName": "Demo Contact",
+    "eventType": "temperature",
+    "temperatureCelsius": 9.8,
+    "requestedAmount": 860,
+    "description": "Frozen goods arrived above agreed temperature for 42 minutes.",
+    "status": "pending",
+    "approvedAmount": 0,
+    "handlerNote": "",
+    "images": [],
+    "createdAt": "2026-06-22T10:20:31+08:00",
+    "updatedAt": "2026-06-22T10:20:31+08:00"
+  }
+]

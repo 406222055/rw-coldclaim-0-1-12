@@ -11,6 +11,7 @@
     "status": "pending",
     "approvedAmount": 0,
     "handlerNote": "",
+    "images": [],
     "createdAt": "2026-06-21T16:55:43+08:00",
     "updatedAt": "2026-06-21T16:55:43+08:00"
   },
@@ -26,6 +27,7 @@
     "status": "approved",
     "approvedAmount": 1180.5,
     "handlerNote": "Auto verification approved.",
+    "images": [],
     "createdAt": "2026-06-21T20:51:23+08:00",
     "updatedAt": "2026-06-21T20:51:23+08:00"
   },
@@ -41,7 +43,98 @@
     "status": "approved",
     "approvedAmount": 620,
     "handlerNote": "Auto verification after rename approved.",
+    "images": [],
     "createdAt": "2026-06-21T20:55:05+08:00",
     "updatedAt": "2026-06-21T20:55:05+08:00"
+  },
+  {
+    "id": "CLM-20260622-0004",
+    "shipmentNo": "SHIP-API-TEST-9634",
+    "storeName": "API Test Store",
+    "contactName": "API Tester",
+    "eventType": "temperature",
+    "temperatureCelsius": 8.5,
+    "requestedAmount": 1500,
+    "description": "API test for image upload functionality with evidence.",
+    "status": "pending",
+    "approvedAmount": 0,
+    "handlerNote": "",
+    "images": [
+      "1.jpg"
+    ],
+    "createdAt": "2026-06-22T11:46:23+08:00",
+    "updatedAt": "2026-06-22T11:46:23+08:00"
+  },
+  {
+    "id": "CLM-20260622-0005",
+    "shipmentNo": "SHIP-API-TEST-8325",
+    "storeName": "API Test Store",
+    "contactName": "API Tester",
+    "eventType": "temperature",
+    "temperatureCelsius": 8.5,
+    "requestedAmount": 1500,
+    "description": "API test for image upload functionality with evidence.",
+    "status": "pending",
+    "approvedAmount": 0,
+    "handlerNote": "",
+    "images": [
+      "1.jpg"
+    ],
+    "createdAt": "2026-06-22T12:02:50+08:00",
+    "updatedAt": "2026-06-22T12:02:50+08:00"
+  },
+  {
+    "id": "CLM-20260622-0006",
+    "shipmentNo": "SHIP-API-TEST-6106",
+    "storeName": "API Test Store",
+    "contactName": "API Tester",
+    "eventType": "temperature",
+    "temperatureCelsius": 8.5,
+    "requestedAmount": 1500,
+    "description": "API test for image upload functionality with evidence.",
+    "status": "pending",
+    "approvedAmount": 0,
+    "handlerNote": "",
+    "images": [
+      "1.jpg"
+    ],
+    "createdAt": "2026-06-22T12:12:28+08:00",
+    "updatedAt": "2026-06-22T12:12:28+08:00"
+  },
+  {
+    "id": "CLM-20260622-0007",
+    "shipmentNo": "SHIP-API-TEST-860",
+    "storeName": "API Test Store",
+    "contactName": "API Tester",
+    "eventType": "temperature",
+    "temperatureCelsius": 8.5,
+    "requestedAmount": 1500,
+    "description": "API test for image upload functionality with evidence.",
+    "status": "pending",
+    "approvedAmount": 0,
+    "handlerNote": "",
+    "images": [
+      "1.jpg"
+    ],
+    "createdAt": "2026-06-22T12:22:10+08:00",
+    "updatedAt": "2026-06-22T12:22:10+08:00"
+  },
+  {
+    "id": "CLM-20260622-0008",
+    "shipmentNo": "SHIP-API-TEST-9536",
+    "storeName": "API Test Store",
+    "contactName": "API Tester",
+    "eventType": "temperature",
+    "temperatureCelsius": 8.5,
+    "requestedAmount": 1500,
+    "description": "API test for image upload functionality with evidence.",
+    "status": "pending",
+    "approvedAmount": 0,
+    "handlerNote": "",
+    "images": [
+      "1.jpg"
+    ],
+    "createdAt": "2026-06-22T12:46:51+08:00",
+    "updatedAt": "2026-06-22T12:46:51+08:00"
   }
 ]

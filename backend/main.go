@@ -4,17 +4,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 const listenAddr = "127.0.0.1:18176"
+const maxImagesPerClaim = 5
+const maxImageSize = 5 << 20
 
 var (
 	validEventTypes = map[string]bool{
@@ -29,22 +33,27 @@ var (
 		"rejected":  true,
 		"more_info": true,
 	}
+	validImageTypes = map[string]bool{
+		"image/jpeg": true,
+		"image/png":  true,
+	}
 )
 
 type Claim struct {
-	ID                 string  `json:"id"`
-	ShipmentNo         string  `json:"shipmentNo"`
-	StoreName          string  `json:"storeName"`
-	ContactName        string  `json:"contactName"`
-	EventType          string  `json:"eventType"`
-	TemperatureCelsius float64 `json:"temperatureCelsius"`
-	RequestedAmount    float64 `json:"requestedAmount"`
-	Description        string  `json:"description"`
-	Status             string  `json:"status"`
-	ApprovedAmount     float64 `json:"approvedAmount"`
-	HandlerNote        string  `json:"handlerNote"`
-	CreatedAt          string  `json:"createdAt"`
-	UpdatedAt          string  `json:"updatedAt"`
+	ID                 string   `json:"id"`
+	ShipmentNo         string   `json:"shipmentNo"`
+	StoreName          string   `json:"storeName"`
+	ContactName        string   `json:"contactName"`
+	EventType          string   `json:"eventType"`
+	TemperatureCelsius float64  `json:"temperatureCelsius"`
+	RequestedAmount    float64  `json:"requestedAmount"`
+	Description        string   `json:"description"`
+	Status             string   `json:"status"`
+	ApprovedAmount     float64  `json:"approvedAmount"`
+	HandlerNote        string   `json:"handlerNote"`
+	Images             []string `json:"images"`
+	CreatedAt          string   `json:"createdAt"`
+	UpdatedAt          string   `json:"updatedAt"`
 }
 
 type createClaimRequest struct {
@@ -64,35 +73,42 @@ type resolveClaimRequest struct {
 }
 
 type claimStore struct {
-	mu     sync.RWMutex
-	path   string
-	claims []Claim
+	mu      sync.RWMutex
+	path    string
+	baseDir string
+	claims  []Claim
 }
 
 func main() {
-	exePath, err := os.Executable()
+	workDir, err := os.Getwd()
 	if err != nil {
 		log.Fatal(err)
 	}
-	baseDir := filepath.Dir(exePath)
-	store, err := newClaimStore(filepath.Join(baseDir, "data", "claims.json"))
+	log.Printf("working directory: %s", workDir)
+
+	baseDir := filepath.Join(workDir, "backend")
+	log.Printf("baseDir: %s", baseDir)
+
+	store, err := newClaimStore(filepath.Join(baseDir, "data", "claims.json"), baseDir)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/claims", store.claimsHandler)
-	mux.HandleFunc("/api/claims/", store.claimHandler)
+	mux.HandleFunc("/api/claims", store.apiHandler)
+	mux.HandleFunc("/api/claims/", store.apiHandler)
 
-	frontendDir := filepath.Clean(filepath.Join(baseDir, "..", "frontend"))
+	frontendDir := filepath.Join(workDir, "frontend")
+	log.Printf("frontendDir: %s", frontendDir)
+	log.Printf("frontendDir exists: %v", func() bool { _, err := os.Stat(frontendDir); return err == nil }())
 	mux.Handle("/", http.FileServer(http.Dir(frontendDir)))
 
 	log.Printf("coldchain claim service listening on http://%s", listenAddr)
 	log.Fatal(http.ListenAndServe(listenAddr, loggingMiddleware(mux)))
 }
 
-func newClaimStore(path string) (*claimStore, error) {
-	store := &claimStore{path: path}
+func newClaimStore(path string, baseDir string) (*claimStore, error) {
+	store := &claimStore{path: path, baseDir: baseDir}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
@@ -120,6 +136,45 @@ func newClaimStore(path string) (*claimStore, error) {
 	return store, nil
 }
 
+func (s *claimStore) apiHandler(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSuffix(r.URL.Path, "/")
+	if path == "/api/claims" {
+		switch r.Method {
+		case http.MethodGet:
+			s.listClaims(w, r)
+		case http.MethodPost:
+			s.createClaim(w, r)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+	}
+
+	rest := strings.TrimPrefix(path, "/api/claims/")
+	parts := strings.SplitN(rest, "/", 3)
+	claimID := parts[0]
+
+	if len(parts) == 3 && parts[1] == "images" {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.serveImage(w, r, claimID, parts[2])
+		return
+	}
+
+	if len(parts) == 1 {
+		if r.Method != http.MethodPatch {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.resolveClaim(w, r, claimID)
+		return
+	}
+
+	writeError(w, http.StatusNotFound, "not found")
+}
+
 func (s *claimStore) claimsHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -131,18 +186,36 @@ func (s *claimStore) claimsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *claimStore) claimHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/claims/")
-	id = strings.TrimSpace(id)
-	if id == "" || strings.Contains(id, "/") {
+func (s *claimStore) claimOrImageHandler(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/claims/")
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
 		writeError(w, http.StatusNotFound, "claim not found")
 		return
 	}
-	s.resolveClaim(w, r, id)
+
+	parts := strings.SplitN(rest, "/", 3)
+	claimID := parts[0]
+
+	if len(parts) == 3 && parts[1] == "images" {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.serveImage(w, r, claimID, parts[2])
+		return
+	}
+
+	if len(parts) == 1 {
+		if r.Method != http.MethodPatch {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.resolveClaim(w, r, claimID)
+		return
+	}
+
+	writeError(w, http.StatusNotFound, "not found")
 }
 
 func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
@@ -177,11 +250,31 @@ func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
-	var req createClaimRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
+	contentType := r.Header.Get("Content-Type")
+	if !strings.HasPrefix(contentType, "multipart/form-data") {
+		writeError(w, http.StatusBadRequest, "content-type must be multipart/form-data")
 		return
 	}
+
+	if err := r.ParseMultipartForm(maxImageSize * maxImagesPerClaim); err != nil {
+		writeError(w, http.StatusBadRequest, "failed to parse multipart form")
+		return
+	}
+
+	req := createClaimRequest{
+		ShipmentNo:  r.FormValue("shipmentNo"),
+		StoreName:   r.FormValue("storeName"),
+		ContactName: r.FormValue("contactName"),
+		EventType:   r.FormValue("eventType"),
+		Description: r.FormValue("description"),
+	}
+	if v := r.FormValue("temperatureCelsius"); v != "" {
+		req.TemperatureCelsius, _ = strconv.ParseFloat(v, 64)
+	}
+	if v := r.FormValue("requestedAmount"); v != "" {
+		req.RequestedAmount, _ = strconv.ParseFloat(v, 64)
+	}
+
 	req.ShipmentNo = strings.TrimSpace(req.ShipmentNo)
 	req.StoreName = strings.TrimSpace(req.StoreName)
 	req.ContactName = strings.TrimSpace(req.ContactName)
@@ -201,6 +294,7 @@ func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
 	now := time.Now().Format(time.RFC3339)
 	claim := Claim{
 		ID:                 nextClaimID(now, len(s.claims)+1),
@@ -214,9 +308,60 @@ func (s *claimStore) createClaim(w http.ResponseWriter, r *http.Request) {
 		Status:             "pending",
 		ApprovedAmount:     0,
 		HandlerNote:        "",
+		Images:             []string{},
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
+
+	files := r.MultipartForm.File["images"]
+	if len(files) > maxImagesPerClaim {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("maximum %d images allowed", maxImagesPerClaim))
+		return
+	}
+
+	imgDir := filepath.Join(s.baseDir, "data", "images", claim.ID)
+	if len(files) > 0 {
+		if err := os.MkdirAll(imgDir, 0755); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create image directory")
+			return
+		}
+	}
+
+	for _, fh := range files {
+		if !validImageTypes[fh.Header.Get("Content-Type")] {
+			writeError(w, http.StatusBadRequest, "only jpg and png images are allowed")
+			return
+		}
+		if fh.Size > maxImageSize {
+			writeError(w, http.StatusBadRequest, "each image must be under 5 MB")
+			return
+		}
+		ext := filepath.Ext(fh.Filename)
+		if ext == "" {
+			ext = ".jpg"
+		}
+		filename := fmt.Sprintf("%d%s", len(claim.Images)+1, ext)
+		src, err := fh.Open()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read image file")
+			return
+		}
+		dst, err := os.Create(filepath.Join(imgDir, filename))
+		if err != nil {
+			src.Close()
+			writeError(w, http.StatusInternalServerError, "failed to save image file")
+			return
+		}
+		_, err = io.Copy(dst, src)
+		src.Close()
+		dst.Close()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to write image file")
+			return
+		}
+		claim.Images = append(claim.Images, filename)
+	}
+
 	s.claims = append(s.claims, claim)
 	if err := s.saveLocked(); err != nil {
 		writeError(w, http.StatusInternalServerError, "save claim failed")
@@ -326,6 +471,7 @@ func seedClaims() []Claim {
 			Status:             "pending",
 			ApprovedAmount:     0,
 			HandlerNote:        "",
+			Images:             []string{},
 			CreatedAt:          now,
 			UpdatedAt:          now,
 		},
@@ -352,6 +498,31 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func (s *claimStore) serveImage(w http.ResponseWriter, r *http.Request, claimID string, filename string) {
+	s.mu.RLock()
+	found := false
+	for _, claim := range s.claims {
+		if claim.ID == claimID {
+			for _, img := range claim.Images {
+				if img == filename {
+					found = true
+					break
+				}
+			}
+			break
+		}
+	}
+	s.mu.RUnlock()
+
+	if !found {
+		writeError(w, http.StatusNotFound, "image not found")
+		return
+	}
+
+	imgPath := filepath.Join(s.baseDir, "data", "images", claimID, filename)
+	http.ServeFile(w, r, imgPath)
 }
 
 func loggingMiddleware(next http.Handler) http.Handler {
